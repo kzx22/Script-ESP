@@ -1,283 +1,644 @@
--- Configurações iniciais
+-- ESP Script com Team Check e UI em LuaU para Roblox
+-- Ambiente privado de testes autorizado
+
+-- Services
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 local CoreGui = game:GetService("CoreGui")
+local Teams = game:GetService("Teams")
 
--- Verificar se é um executor
-local isExecutor = pcall(function()
-    return syn and syn.protect_gui
-end) or pcall(function()
-    return getexecutorname and true
-end)
+-- Variáveis locais
+local localPlayer = Players.LocalPlayer
+local camera = Workspace.CurrentCamera
 
-if not isExecutor then
-    warn("Executor não detectado. Algumas funções podem não funcionar.")
+-- Estado ESP
+local espEnabled = false
+local espObjects = {}
+local showTeam = false  -- Se true, mostra membros da mesma equipe
+local teamCheckEnabled = true  -- Se true, aplica filtro de equipe
+
+-- Configurações visuais ESP
+local enemyColor = Color3.fromRGB(255, 50, 50)     -- Vermelho para inimigos
+local teamColor = Color3.fromRGB(50, 150, 255)     -- Azul para aliados
+local textColor = Color3.fromRGB(255, 255, 255)    -- Branco para texto
+local textSize = 14
+local boxTransparency = 0.6
+local teamBoxTransparency = 0.8
+
+-- Criar a Interface Gráfica
+local function createESPUI()
+    -- Criar tela de fundo principal
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "ESP_TeamCheck_UI"
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    screenGui.ResetOnSpawn = false
+    screenGui.Parent = CoreGui
+    
+    -- Frame principal
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Name = "MainFrame"
+    mainFrame.Size = UDim2.new(0, 220, 0, 220)
+    mainFrame.Position = UDim2.new(0, 20, 0, 20)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+    mainFrame.BackgroundTransparency = 0.15
+    mainFrame.BorderSizePixel = 0
+    
+    -- Cantos arredondados
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = mainFrame
+    
+    -- Sombra
+    local shadow = Instance.new("UIStroke")
+    shadow.Color = Color3.fromRGB(0, 0, 0)
+    shadow.Thickness = 2
+    shadow.Transparency = 0.7
+    shadow.Parent = mainFrame
+    
+    -- Título
+    local title = Instance.new("TextLabel")
+    title.Name = "Title"
+    title.Size = UDim2.new(1, 0, 0, 40)
+    title.Position = UDim2.new(0, 0, 0, 0)
+    title.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+    title.BackgroundTransparency = 0.3
+    title.BorderSizePixel = 0
+    title.Text = "ESP TEAM CHECK"
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.TextSize = 18
+    title.Font = Enum.Font.SourceSansBold
+    title.Parent = mainFrame
+    
+    -- Cantos arredondados no título
+    local titleCorner = Instance.new("UICorner")
+    titleCorner.CornerRadius = UDim.new(0, 10)
+    titleCorner.Parent = title
+    
+    -- Botão principal de toggle ESP
+    local toggleButton = Instance.new("TextButton")
+    toggleButton.Name = "ToggleButton"
+    toggleButton.Size = UDim2.new(0.8, 0, 0, 40)
+    toggleButton.Position = UDim2.new(0.1, 0, 0.3, 0)
+    toggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+    toggleButton.BorderSizePixel = 0
+    toggleButton.Text = "ESP: DESLIGADO"
+    toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    toggleButton.TextSize = 16
+    toggleButton.Font = Enum.Font.SourceSansBold
+    toggleButton.AutoButtonColor = true
+    
+    -- Cantos arredondados no botão
+    local buttonCorner = Instance.new("UICorner")
+    buttonCorner.CornerRadius = UDim.new(0, 8)
+    buttonCorner.Parent = toggleButton
+    
+    -- Efeito de hover no botão
+    toggleButton.MouseEnter:Connect(function()
+        if espEnabled then
+            toggleButton.BackgroundColor3 = Color3.fromRGB(40, 180, 40)
+        else
+            toggleButton.BackgroundColor3 = Color3.fromRGB(220, 70, 70)
+        end
+    end)
+    
+    toggleButton.MouseLeave:Connect(function()
+        if espEnabled then
+            toggleButton.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+        else
+            toggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+        end
+    end)
+    
+    toggleButton.Parent = mainFrame
+    
+    -- Botão de Team Check
+    local teamCheckButton = Instance.new("TextButton")
+    teamCheckButton.Name = "TeamCheckButton"
+    teamCheckButton.Size = UDim2.new(0.8, 0, 0, 35)
+    teamCheckButton.Position = UDim2.new(0.1, 0, 0.55, 0)
+    teamCheckButton.BackgroundColor3 = Color3.fromRGB(70, 70, 150)
+    teamCheckButton.BorderSizePixel = 0
+    teamCheckButton.Text = "Team Check: LIGADO"
+    teamCheckButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    teamCheckButton.TextSize = 14
+    teamCheckButton.Font = Enum.Font.SourceSansBold
+    teamCheckButton.AutoButtonColor = true
+    
+    local teamButtonCorner = Instance.new("UICorner")
+    teamButtonCorner.CornerRadius = UDim.new(0, 6)
+    teamButtonCorner.Parent = teamCheckButton
+    
+    teamCheckButton.MouseEnter:Connect(function()
+        if teamCheckEnabled then
+            teamCheckButton.BackgroundColor3 = Color3.fromRGB(90, 90, 180)
+        else
+            teamCheckButton.BackgroundColor3 = Color3.fromRGB(120, 120, 120)
+        end
+    end)
+    
+    teamCheckButton.MouseLeave:Connect(function()
+        if teamCheckEnabled then
+            teamCheckButton.BackgroundColor3 = Color3.fromRGB(70, 70, 150)
+        else
+            teamCheckButton.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+        end
+    end)
+    
+    teamCheckButton.Parent = mainFrame
+    
+    -- Botão para mostrar aliados
+    local showTeamButton = Instance.new("TextButton")
+    showTeamButton.Name = "ShowTeamButton"
+    showTeamButton.Size = UDim2.new(0.8, 0, 0, 35)
+    showTeamButton.Position = UDim2.new(0.1, 0, 0.75, 0)
+    showTeamButton.BackgroundColor3 = Color3.fromRGB(50, 100, 200)
+    showTeamButton.BorderSizePixel = 0
+    showTeamButton.Text = "Mostrar Aliados: NÃO"
+    showTeamButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    showTeamButton.TextSize = 14
+    showTeamButton.Font = Enum.Font.SourceSansBold
+    showTeamButton.AutoButtonColor = true
+    
+    local showTeamCorner = Instance.new("UICorner")
+    showTeamCorner.CornerRadius = UDim.new(0, 6)
+    showTeamCorner.Parent = showTeamButton
+    
+    showTeamButton.MouseEnter:Connect(function()
+        if showTeam then
+            showTeamButton.BackgroundColor3 = Color3.fromRGB(70, 120, 220)
+        else
+            showTeamButton.BackgroundColor3 = Color3.fromRGB(80, 80, 120)
+        end
+    end)
+    
+    showTeamButton.MouseLeave:Connect(function()
+        if showTeam then
+            showTeamButton.BackgroundColor3 = Color3.fromRGB(50, 100, 200)
+        else
+            showTeamButton.BackgroundColor3 = Color3.fromRGB(70, 70, 120)
+        end
+    end)
+    
+    showTeamButton.Parent = mainFrame
+    
+    -- Contador de jogadores
+    local playerCountLabel = Instance.new("TextLabel")
+    playerCountLabel.Name = "PlayerCount"
+    playerCountLabel.Size = UDim2.new(0.8, 0, 0, 20)
+    playerCountLabel.Position = UDim2.new(0.1, 0, 0.9, 0)
+    playerCountLabel.BackgroundTransparency = 1
+    playerCountLabel.Text = "Jogadores: 0/0"
+    playerCountLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    playerCountLabel.TextSize = 12
+    playerCountLabel.Font = Enum.Font.SourceSans
+    playerCountLabel.TextXAlignment = Enum.TextXAlignment.Left
+    playerCountLabel.Parent = mainFrame
+    
+    -- Botão para fechar UI
+    local closeButton = Instance.new("TextButton")
+    closeButton.Name = "CloseButton"
+    closeButton.Size = UDim2.new(0, 24, 0, 24)
+    closeButton.Position = UDim2.new(1, -30, 0, 8)
+    closeButton.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+    closeButton.BorderSizePixel = 0
+    closeButton.Text = "X"
+    closeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    closeButton.TextSize = 14
+    closeButton.Font = Enum.Font.SourceSansBold
+    
+    local closeCorner = Instance.new("UICorner")
+    closeCorner.CornerRadius = UDim.new(0.5, 0)
+    closeCorner.Parent = closeButton
+    
+    closeButton.Parent = mainFrame
+    
+    -- Informação de status
+    local statusLabel = Instance.new("TextLabel")
+    statusLabel.Name = "StatusLabel"
+    statusLabel.Size = UDim2.new(0.8, 0, 0, 15)
+    statusLabel.Position = UDim2.new(0.1, 0, 0.18, 0)
+    statusLabel.BackgroundTransparency = 1
+    statusLabel.Text = "Status: Aguardando..."
+    statusLabel.TextColor3 = Color3.fromRGB(180, 180, 180)
+    statusLabel.TextSize = 11
+    statusLabel.Font = Enum.Font.SourceSans
+    statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+    statusLabel.Parent = mainFrame
+    
+    -- Fazer a janela arrastável
+    local dragging = false
+    local dragStart = Vector2.new(0, 0)
+    local frameStart = Vector2.new(0, 0)
+    
+    title.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            frameStart = Vector2.new(mainFrame.Position.X.Offset, mainFrame.Position.Y.Offset)
+        end
+    end)
+    
+    title.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+            mainFrame.Position = UDim2.new(
+                0, frameStart.X + delta.X,
+                0, frameStart.Y + delta.Y
+            )
+        end
+    end)
+    
+    mainFrame.Parent = screenGui
+    
+    return {
+        ScreenGui = screenGui,
+        ToggleButton = toggleButton,
+        TeamCheckButton = teamCheckButton,
+        ShowTeamButton = showTeamButton,
+        PlayerCountLabel = playerCountLabel,
+        StatusLabel = statusLabel,
+        CloseButton = closeButton
+    }
 end
 
--- Interface GUI
-local ESPEnabled = false
-local ESPBoxes = {}
-
--- Criar interface
-local ScreenGui = Instance.new("ScreenGui")
-if syn and syn.protect_gui then
-    syn.protect_gui(ScreenGui)
+-- Função para verificar se é da mesma equipe
+local function isSameTeam(player)
+    if not teamCheckEnabled then
+        return false  -- Com team check desligado, todos são inimigos
+    end
+    
+    local localTeam = localPlayer.Team
+    local playerTeam = player.Team
+    
+    -- Se não há sistema de equipes
+    if not localTeam or not playerTeam then
+        return false
+    end
+    
+    -- Verificar se são da mesma equipe
+    return localTeam == playerTeam
 end
-ScreenGui.Name = "ESPGui"
-ScreenGui.Parent = CoreGui
 
--- Frame principal
-local MainFrame = Instance.new("Frame")
-MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.new(0, 250, 0, 150)
-MainFrame.Position = UDim2.new(0.5, -125, 0, 10)
-MainFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-MainFrame.BorderSizePixel = 0
-MainFrame.Active = true
-MainFrame.Draggable = true
-MainFrame.Parent = ScreenGui
+-- Função para calcular distância
+local function calculateDistance(targetCharacter)
+    local localCharacter = localPlayer.Character
+    if not localCharacter then return 0 end
+    
+    local localRoot = localCharacter:FindFirstChild("HumanoidRootPart")
+    local targetRoot = targetCharacter:FindFirstChild("HumanoidRootPart")
+    
+    if not localRoot or not targetRoot then return 0 end
+    
+    return math.floor((localRoot.Position - targetRoot.Position).Magnitude)
+end
 
--- Título
-local Title = Instance.new("TextLabel")
-Title.Name = "Title"
-Title.Size = UDim2.new(1, 0, 0, 30)
-Title.Position = UDim2.new(0, 0, 0, 0)
-Title.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-Title.TextColor3 = Color3.fromRGB(255, 255, 255)
-Title.Text = "ESP Script"
-Title.Font = Enum.Font.GothamBold
-Title.TextSize = 14
-Title.Parent = MainFrame
-
--- Botão ativar/desativar
-local ToggleButton = Instance.new("TextButton")
-ToggleButton.Name = "ToggleButton"
-ToggleButton.Size = UDim2.new(0.8, 0, 0, 40)
-ToggleButton.Position = UDim2.new(0.1, 0, 0.3, 0)
-ToggleButton.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-ToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-ToggleButton.Text = "ATIVAR ESP"
-ToggleButton.Font = Enum.Font.Gotham
-ToggleButton.TextSize = 14
-ToggleButton.Parent = MainFrame
-
--- Status
-local StatusLabel = Instance.new("TextLabel")
-StatusLabel.Name = "StatusLabel"
-StatusLabel.Size = UDim2.new(0.8, 0, 0, 30)
-StatusLabel.Position = UDim2.new(0.1, 0, 0.7, 0)
-StatusLabel.BackgroundTransparency = 1
-StatusLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
-StatusLabel.Text = "Status: DESATIVADO"
-StatusLabel.Font = Enum.Font.Gotham
-StatusLabel.TextSize = 12
-StatusLabel.Parent = MainFrame
-
--- Função para criar ESP de um jogador
+-- Criar ESP para um jogador com team check
 local function createESP(player)
-    if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then
+    if player == localPlayer then return end
+    
+    -- Verificar team check
+    local sameTeam = isSameTeam(player)
+    
+    -- Se team check está ligado e não mostra aliados, pular
+    if teamCheckEnabled and sameTeam and not showTeam then
         return
     end
-
-    local character = player.Character
-    local hrp = character:WaitForChild("HumanoidRootPart", 5)
     
-    if not hrp then return end
-
-    -- Criar caixa ESP
-    local espBox = Instance.new("BoxHandleAdornment")
-    espBox.Name = player.Name .. "_ESP"
-    espBox.Adornee = hrp
-    espBox.AlwaysOnTop = true
-    espBox.ZIndex = 10
-    espBox.Size = Vector3.new(4, 6, 4)
-    espBox.Color3 = player.Team and player.TeamColor.Color or Color3.fromRGB(255, 255, 255)
-    espBox.Transparency = 0.7
-    espBox.Parent = hrp
-
-    -- Criar label com nickname
+    if espObjects[player] then return end
+    
+    local espFolder = Instance.new("Folder")
+    espFolder.Name = player.Name .. "_ESP"
+    espFolder.Parent = camera
+    
+    -- Determinar cor baseada na equipe
+    local color = sameTeam and teamColor or enemyColor
+    local transparency = sameTeam and teamBoxTransparency or boxTransparency
+    local prefix = sameTeam and "[ALIADO] " or "[INIMIGO] "
+    
+    -- Box ESP
+    local box = Instance.new("BoxHandleAdornment")
+    box.Name = "ESP_Box"
+    box.Adornee = nil
+    box.AlwaysOnTop = true
+    box.ZIndex = sameTeam and 0 or 1  -- Inimigos ficam acima
+    box.Size = Vector3.new(4, 6, 1)
+    box.Color3 = color
+    box.Transparency = transparency
+    box.Visible = false
+    box.Parent = espFolder
+    
+    -- Texto ESP
     local billboard = Instance.new("BillboardGui")
-    billboard.Name = player.Name .. "_Name"
-    billboard.Adornee = hrp
+    billboard.Name = "ESP_Text"
     billboard.Size = UDim2.new(0, 200, 0, 50)
-    billboard.StudsOffset = Vector3.new(0, 4, 0)
+    billboard.StudsOffset = Vector3.new(0, 3.5, 0)
     billboard.AlwaysOnTop = true
+    billboard.Adornee = nil
+    billboard.Enabled = false
     billboard.MaxDistance = 1000
-    billboard.Parent = hrp
-
-    local nameLabel = Instance.new("TextLabel")
-    nameLabel.Size = UDim2.new(1, 0, 0.5, 0)
-    nameLabel.Position = UDim2.new(0, 0, 0, 0)
-    nameLabel.BackgroundTransparency = 1
-    nameLabel.Text = player.Name
-    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-    nameLabel.TextStrokeTransparency = 0
-    nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-    nameLabel.Font = Enum.Font.GothamBold
-    nameLabel.TextSize = 14
-    nameLabel.Parent = billboard
-
+    billboard.Parent = espFolder
+    
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Name = "Text"
+    textLabel.Size = UDim2.new(1, 0, 1, 0)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = prefix .. player.Name .. "\n0 studs"
+    textLabel.TextColor3 = color
+    textLabel.TextSize = textSize
+    textLabel.Font = Enum.Font.SourceSansBold
+    textLabel.TextStrokeTransparency = 0.5
+    textLabel.TextStrokeColor3 = Color3.new(0, 0, 0)
+    textLabel.Parent = billboard
+    
     -- Armazenar referências
-    ESPBoxes[player] = {
-        Box = espBox,
-        Billboard = billboard,
-        Connection = nil
+    espObjects[player] = {
+        folder = espFolder,
+        box = box,
+        billboard = billboard,
+        textLabel = textLabel,
+        isTeammate = sameTeam
     }
-
-    -- Atualizar cor se o jogador mudar de time
-    local function updateTeamColor()
-        if player.Team then
-            espBox.Color3 = player.TeamColor.Color
-        end
-    end
-
-    ESPBoxes[player].Connection = player:GetPropertyChangedSignal("Team"):Connect(updateTeamColor)
 end
 
--- Função para remover ESP de um jogador
+-- Remover ESP de um jogador
 local function removeESP(player)
-    if ESPBoxes[player] then
-        if ESPBoxes[player].Box then
-            ESPBoxes[player].Box:Destroy()
-        end
-        if ESPBoxes[player].Billboard then
-            ESPBoxes[player].Billboard:Destroy()
-        end
-        if ESPBoxes[player].Connection then
-            ESPBoxes[player].Connection:Disconnect()
-        end
-        ESPBoxes[player] = nil
+    if espObjects[player] then
+        espObjects[player].folder:Destroy()
+        espObjects[player] = nil
     end
 end
 
--- Função para limpar todos ESPs
-local function clearAllESP()
-    for player, espData in pairs(ESPBoxes) do
-        removeESP(player)
-    end
-    table.clear(ESPBoxes)
-end
-
--- Função principal para atualizar ESP
-local function updateESP()
-    if not ESPEnabled then return end
-
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= Players.LocalPlayer then
-            if not ESPBoxes[player] then
+-- Atualizar todos os ESPs com team check
+local function updateESP(uiElements)
+    local enemyCount = 0
+    local teamCount = 0
+    
+    for player, esp in pairs(espObjects) do
+        local character = player.Character
+        if character and character:FindFirstChild("HumanoidRootPart") then
+            local rootPart = character.HumanoidRootPart
+            
+            -- Atualizar se o status de equipe mudou
+            local currentTeamStatus = isSameTeam(player)
+            if esp.isTeammate ~= currentTeamStatus then
+                -- Status mudou, recriar ESP
+                removeESP(player)
                 createESP(player)
-            else
-                -- Atualizar ESP existente
-                if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-                    local hrp = player.Character.HumanoidRootPart
-                    if ESPBoxes[player].Box then
-                        ESPBoxes[player].Box.Adornee = hrp
-                        ESPBoxes[player].Box.Visible = true
-                    end
-                    if ESPBoxes[player].Billboard then
-                        ESPBoxes[player].Billboard.Adornee = hrp
-                        ESPBoxes[player].Billboard.Enabled = true
-                    end
+                return  -- Sai da função, será atualizado no próximo frame
+            end
+            
+            -- Atualizar posições
+            esp.box.Adornee = rootPart
+            esp.box.Visible = espEnabled
+            
+            esp.billboard.Adornee = rootPart
+            esp.billboard.Enabled = espEnabled
+            
+            -- Atualizar texto com distância
+            local distance = calculateDistance(character)
+            local prefix = esp.isTeammate and "[ALIADO] " or "[INIMIGO] "
+            esp.textLabel.Text = prefix .. player.Name .. "\n" .. tostring(distance) .. " studs"
+            
+            -- Cor dinâmica baseada na distância (apenas para inimigos)
+            if not esp.isTeammate then
+                if distance > 100 then
+                    esp.box.Color3 = Color3.fromRGB(255, 140, 0)  -- Laranja escuro
+                    esp.textLabel.TextColor3 = Color3.fromRGB(255, 140, 0)
+                elseif distance > 50 then
+                    esp.box.Color3 = enemyColor
+                    esp.textLabel.TextColor3 = enemyColor
                 else
-                    -- Esconder se não tiver character
-                    if ESPBoxes[player].Box then
-                        ESPBoxes[player].Box.Visible = false
-                    end
-                    if ESPBoxes[player].Billboard then
-                        ESPBoxes[player].Billboard.Enabled = false
-                    end
+                    esp.box.Color3 = Color3.fromRGB(255, 0, 0)  -- Vermelho brilhante
+                    esp.textLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
                 end
             end
+            
+            -- Contar jogadores
+            if esp.isTeammate then
+                teamCount = teamCount + 1
+            else
+                enemyCount = enemyCount + 1
+            end
+        else
+            esp.box.Visible = false
+            esp.billboard.Enabled = false
         end
     end
-
-    -- Remover ESPs de jogadores que saíram
-    for player in pairs(ESPBoxes) do
-        if not Players:FindFirstChild(player.Name) then
-            removeESP(player)
-        end
+    
+    -- Atualizar contador na UI
+    if uiElements then
+        uiElements.PlayerCountLabel.Text = string.format("Inimigos: %d | Aliados: %d", enemyCount, teamCount)
     end
 end
 
--- Conectar eventos de jogadores
-Players.PlayerAdded:Connect(function(player)
-    if ESPEnabled then
-        player.CharacterAdded:Connect(function()
-            if ESPEnabled then
-                createESP(player)
-            end
-        end)
-    end
-end)
-
-Players.PlayerRemoving:Connect(function(player)
-    removeESP(player)
-end)
-
--- Loop principal
-local espLoop
-local function startESP()
-    if espLoop then
-        espLoop:Disconnect()
+-- Atualizar todos os ESPs existentes (quando mudar configurações)
+local function refreshAllESP()
+    for player, esp in pairs(espObjects) do
+        removeESP(player)
     end
     
-    espLoop = RunService.RenderStepped:Connect(updateESP)
-    
-    -- Criar ESP para jogadores existentes
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= Players.LocalPlayer then
+    if espEnabled then
+        for _, player in ipairs(Players:GetPlayers()) do
             createESP(player)
         end
     end
 end
 
-local function stopESP()
-    if espLoop then
-        espLoop:Disconnect()
-        espLoop = nil
-    end
-    clearAllESP()
-end
-
--- Botão toggle
-ToggleButton.MouseButton1Click:Connect(function()
-    ESPEnabled = not ESPEnabled
+-- Alternar ESP principal
+local function toggleESP(uiElements)
+    espEnabled = not espEnabled
     
-    if ESPEnabled then
-        ToggleButton.Text = "DESATIVAR ESP"
-        ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-        StatusLabel.Text = "Status: ATIVADO"
-        StatusLabel.TextColor3 = Color3.fromRGB(50, 255, 50)
-        startESP()
-    else
-        ToggleButton.Text = "ATIVAR ESP"
-        ToggleButton.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-        StatusLabel.Text = "Status: DESATIVADO"
-        StatusLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
-        stopESP()
-    end
-end)
-
--- Criar ESP inicial para jogadores que já estão no jogo
-task.spawn(function()
-    wait(1)
-    if ESPEnabled then
+    if espEnabled then
+        -- Ativar
+        uiElements.ToggleButton.Text = "ESP: LIGADO"
+        uiElements.ToggleButton.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+        uiElements.StatusLabel.Text = "Status: ESP Ativo"
+        
+        -- Criar ESP para todos os jogadores (com filtros)
         for _, player in ipairs(Players:GetPlayers()) do
-            if player ~= Players.LocalPlayer then
-                createESP(player)
-            end
+            createESP(player)
+        end
+    else
+        -- Desativar
+        uiElements.ToggleButton.Text = "ESP: DESLIGADO"
+        uiElements.ToggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+        uiElements.StatusLabel.Text = "Status: ESP Inativo"
+        
+        -- Remover todos os ESPs
+        for player, _ in pairs(espObjects) do
+            removeESP(player)
         end
     end
-end)
+end
 
--- Fechar GUI com tecla (opcional)
-local UserInputService = game:GetService("UserInputService")
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if input.KeyCode == Enum.KeyCode.RightShift then
-        MainFrame.Visible = not MainFrame.Visible
+-- Alternar Team Check
+local function toggleTeamCheck(uiElements)
+    teamCheckEnabled = not teamCheckEnabled
+    
+    if teamCheckEnabled then
+        uiElements.TeamCheckButton.Text = "Team Check: LIGADO"
+        uiElements.TeamCheckButton.BackgroundColor3 = Color3.fromRGB(70, 70, 150)
+        uiElements.StatusLabel.Text = "Status: Team Check Ativo"
+    else
+        uiElements.TeamCheckButton.Text = "Team Check: DESLIGADO"
+        uiElements.TeamCheckButton.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+        uiElements.StatusLabel.Text = "Status: Team Check Inativo"
     end
-end)
+    
+    -- Recriar ESPs com nova configuração
+    if espEnabled then
+        refreshAllESP()
+    end
+end
 
-print("ESP Script carregado com sucesso!")
-print("Pressione RightShift para mostrar/esconder a interface")
-print("Clique no título para arrastar a janela")
+-- Alternar mostrar aliados
+local function toggleShowTeam(uiElements)
+    showTeam = not showTeam
+    
+    if showTeam then
+        uiElements.ShowTeamButton.Text = "Mostrar Aliados: SIM"
+        uiElements.ShowTeamButton.BackgroundColor3 = Color3.fromRGB(50, 100, 200)
+        uiElements.StatusLabel.Text = "Status: Mostrando Aliados"
+    else
+        uiElements.ShowTeamButton.Text = "Mostrar Aliados: NÃO"
+        uiElements.ShowTeamButton.BackgroundColor3 = Color3.fromRGB(70, 70, 120)
+        uiElements.StatusLabel.Text = "Status: Ocultando Aliados"
+    end
+    
+    -- Recriar ESPs com nova configuração
+    if espEnabled then
+        refreshAllESP()
+    end
+end
+
+-- Inicialização principal
+local function initialize()
+    -- Criar UI
+    local uiElements = createESPUI()
+    
+    -- Configurar botões
+    uiElements.ToggleButton.MouseButton1Click:Connect(function()
+        toggleESP(uiElements)
+    end)
+    
+    uiElements.TeamCheckButton.MouseButton1Click:Connect(function()
+        toggleTeamCheck(uiElements)
+    end)
+    
+    uiElements.ShowTeamButton.MouseButton1Click:Connect(function()
+        toggleShowTeam(uiElements)
+    end)
+    
+    -- Configurar botão de fechar
+    uiElements.CloseButton.MouseButton1Click:Connect(function()
+        uiElements.ScreenGui.Enabled = false
+        uiElements.StatusLabel.Text = "Status: UI Minimizada"
+    end)
+    
+    -- Conectar eventos de jogadores
+    Players.PlayerAdded:Connect(function(player)
+        if espEnabled then
+            createESP(player)
+        end
+    end)
+    
+    Players.PlayerRemoving:Connect(function(player)
+        removeESP(player)
+    end)
+    
+    -- Monitorar mudanças de equipe
+    localPlayer:GetPropertyChangedSignal("Team"):Connect(function()
+        if espEnabled then
+            refreshAllESP()
+        end
+    end)
+    
+    -- Loop de renderização
+    RunService.RenderStepped:Connect(function()
+        if espEnabled then
+            updateESP(uiElements)
+        end
+    end)
+    
+    -- Atalho de teclado (F6 para mostrar/ocultar UI)
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not gameProcessed and input.KeyCode == Enum.KeyCode.F6 then
+            uiElements.ScreenGui.Enabled = not uiElements.ScreenGui.Enabled
+            if uiElements.ScreenGui.Enabled then
+                uiElements.StatusLabel.Text = "Status: UI Ativa"
+            end
+        end
+    end)
+    
+    -- Atalhos para funções
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not gameProcessed then
+            if input.KeyCode == Enum.KeyCode.F7 then
+                toggleESP(uiElements)
+            elseif input.KeyCode == Enum.KeyCode.F8 then
+                toggleTeamCheck(uiElements)
+            elseif input.KeyCode == Enum.KeyCode.F9 then
+                toggleShowTeam(uiElements)
+            end
+        end
+    end)
+    
+    print("ESP com Team Check inicializado!")
+    print("Controles:")
+    print("- F6: Mostrar/Ocultar UI")
+    print("- F7: Ligar/Desligar ESP")
+    print("- F8: Team Check")
+    print("- F9: Mostrar Aliados")
+    
+    return uiElements
+end
+
+-- Função de limpeza
+local function cleanup()
+    for player, esp in pairs(espObjects) do
+        removeESP(player)
+    end
+    espObjects = {}
+    espEnabled = false
+    teamCheckEnabled = true
+    showTeam = false
+end
+
+-- Iniciar o sistema
+local ui = initialize()
+
+-- Interface de controle (para uso externo se necessário)
+return {
+    toggle = function() toggleESP(ui) end,
+    toggleTeamCheck = function() toggleTeamCheck(ui) end,
+    toggleShowTeam = function() toggleShowTeam(ui) end,
+    enable = function() 
+        if not espEnabled then 
+            toggleESP(ui) 
+        end 
+    end,
+    disable = function() 
+        if espEnabled then 
+            toggleESP(ui) 
+        end 
+    end,
+    cleanup = cleanup,
+    isEnabled = function() return espEnabled end,
+    showUI = function() ui.ScreenGui.Enabled = true end,
+    hideUI = function() ui.ScreenGui.Enabled = false end,
+    getSettings = function()
+        return {
+            espEnabled = espEnabled,
+            teamCheckEnabled = teamCheckEnabled,
+            showTeam = showTeam
+        }
+    end
+}
