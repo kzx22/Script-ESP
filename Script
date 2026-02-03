@@ -1,0 +1,283 @@
+-- Configurações iniciais
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+-- Verificar se é um executor
+local isExecutor = pcall(function()
+    return syn and syn.protect_gui
+end) or pcall(function()
+    return getexecutorname and true
+end)
+
+if not isExecutor then
+    warn("Executor não detectado. Algumas funções podem não funcionar.")
+end
+
+-- Interface GUI
+local ESPEnabled = false
+local ESPBoxes = {}
+
+-- Criar interface
+local ScreenGui = Instance.new("ScreenGui")
+if syn and syn.protect_gui then
+    syn.protect_gui(ScreenGui)
+end
+ScreenGui.Name = "ESPGui"
+ScreenGui.Parent = CoreGui
+
+-- Frame principal
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 250, 0, 150)
+MainFrame.Position = UDim2.new(0.5, -125, 0, 10)
+MainFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+-- Título
+local Title = Instance.new("TextLabel")
+Title.Name = "Title"
+Title.Size = UDim2.new(1, 0, 0, 30)
+Title.Position = UDim2.new(0, 0, 0, 0)
+Title.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Text = "ESP Script"
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.Parent = MainFrame
+
+-- Botão ativar/desativar
+local ToggleButton = Instance.new("TextButton")
+ToggleButton.Name = "ToggleButton"
+ToggleButton.Size = UDim2.new(0.8, 0, 0, 40)
+ToggleButton.Position = UDim2.new(0.1, 0, 0.3, 0)
+ToggleButton.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+ToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleButton.Text = "ATIVAR ESP"
+ToggleButton.Font = Enum.Font.Gotham
+ToggleButton.TextSize = 14
+ToggleButton.Parent = MainFrame
+
+-- Status
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Name = "StatusLabel"
+StatusLabel.Size = UDim2.new(0.8, 0, 0, 30)
+StatusLabel.Position = UDim2.new(0.1, 0, 0.7, 0)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
+StatusLabel.Text = "Status: DESATIVADO"
+StatusLabel.Font = Enum.Font.Gotham
+StatusLabel.TextSize = 12
+StatusLabel.Parent = MainFrame
+
+-- Função para criar ESP de um jogador
+local function createESP(player)
+    if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then
+        return
+    end
+
+    local character = player.Character
+    local hrp = character:WaitForChild("HumanoidRootPart", 5)
+    
+    if not hrp then return end
+
+    -- Criar caixa ESP
+    local espBox = Instance.new("BoxHandleAdornment")
+    espBox.Name = player.Name .. "_ESP"
+    espBox.Adornee = hrp
+    espBox.AlwaysOnTop = true
+    espBox.ZIndex = 10
+    espBox.Size = Vector3.new(4, 6, 4)
+    espBox.Color3 = player.Team and player.TeamColor.Color or Color3.fromRGB(255, 255, 255)
+    espBox.Transparency = 0.7
+    espBox.Parent = hrp
+
+    -- Criar label com nickname
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = player.Name .. "_Name"
+    billboard.Adornee = hrp
+    billboard.Size = UDim2.new(0, 200, 0, 50)
+    billboard.StudsOffset = Vector3.new(0, 4, 0)
+    billboard.AlwaysOnTop = true
+    billboard.MaxDistance = 1000
+    billboard.Parent = hrp
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Size = UDim2.new(1, 0, 0.5, 0)
+    nameLabel.Position = UDim2.new(0, 0, 0, 0)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = player.Name
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLabel.TextStrokeTransparency = 0
+    nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.TextSize = 14
+    nameLabel.Parent = billboard
+
+    -- Armazenar referências
+    ESPBoxes[player] = {
+        Box = espBox,
+        Billboard = billboard,
+        Connection = nil
+    }
+
+    -- Atualizar cor se o jogador mudar de time
+    local function updateTeamColor()
+        if player.Team then
+            espBox.Color3 = player.TeamColor.Color
+        end
+    end
+
+    ESPBoxes[player].Connection = player:GetPropertyChangedSignal("Team"):Connect(updateTeamColor)
+end
+
+-- Função para remover ESP de um jogador
+local function removeESP(player)
+    if ESPBoxes[player] then
+        if ESPBoxes[player].Box then
+            ESPBoxes[player].Box:Destroy()
+        end
+        if ESPBoxes[player].Billboard then
+            ESPBoxes[player].Billboard:Destroy()
+        end
+        if ESPBoxes[player].Connection then
+            ESPBoxes[player].Connection:Disconnect()
+        end
+        ESPBoxes[player] = nil
+    end
+end
+
+-- Função para limpar todos ESPs
+local function clearAllESP()
+    for player, espData in pairs(ESPBoxes) do
+        removeESP(player)
+    end
+    table.clear(ESPBoxes)
+end
+
+-- Função principal para atualizar ESP
+local function updateESP()
+    if not ESPEnabled then return end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= Players.LocalPlayer then
+            if not ESPBoxes[player] then
+                createESP(player)
+            else
+                -- Atualizar ESP existente
+                if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                    local hrp = player.Character.HumanoidRootPart
+                    if ESPBoxes[player].Box then
+                        ESPBoxes[player].Box.Adornee = hrp
+                        ESPBoxes[player].Box.Visible = true
+                    end
+                    if ESPBoxes[player].Billboard then
+                        ESPBoxes[player].Billboard.Adornee = hrp
+                        ESPBoxes[player].Billboard.Enabled = true
+                    end
+                else
+                    -- Esconder se não tiver character
+                    if ESPBoxes[player].Box then
+                        ESPBoxes[player].Box.Visible = false
+                    end
+                    if ESPBoxes[player].Billboard then
+                        ESPBoxes[player].Billboard.Enabled = false
+                    end
+                end
+            end
+        end
+    end
+
+    -- Remover ESPs de jogadores que saíram
+    for player in pairs(ESPBoxes) do
+        if not Players:FindFirstChild(player.Name) then
+            removeESP(player)
+        end
+    end
+end
+
+-- Conectar eventos de jogadores
+Players.PlayerAdded:Connect(function(player)
+    if ESPEnabled then
+        player.CharacterAdded:Connect(function()
+            if ESPEnabled then
+                createESP(player)
+            end
+        end)
+    end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+    removeESP(player)
+end)
+
+-- Loop principal
+local espLoop
+local function startESP()
+    if espLoop then
+        espLoop:Disconnect()
+    end
+    
+    espLoop = RunService.RenderStepped:Connect(updateESP)
+    
+    -- Criar ESP para jogadores existentes
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= Players.LocalPlayer then
+            createESP(player)
+        end
+    end
+end
+
+local function stopESP()
+    if espLoop then
+        espLoop:Disconnect()
+        espLoop = nil
+    end
+    clearAllESP()
+end
+
+-- Botão toggle
+ToggleButton.MouseButton1Click:Connect(function()
+    ESPEnabled = not ESPEnabled
+    
+    if ESPEnabled then
+        ToggleButton.Text = "DESATIVAR ESP"
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+        StatusLabel.Text = "Status: ATIVADO"
+        StatusLabel.TextColor3 = Color3.fromRGB(50, 255, 50)
+        startESP()
+    else
+        ToggleButton.Text = "ATIVAR ESP"
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+        StatusLabel.Text = "Status: DESATIVADO"
+        StatusLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
+        stopESP()
+    end
+end)
+
+-- Criar ESP inicial para jogadores que já estão no jogo
+task.spawn(function()
+    wait(1)
+    if ESPEnabled then
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= Players.LocalPlayer then
+                createESP(player)
+            end
+        end
+    end
+end)
+
+-- Fechar GUI com tecla (opcional)
+local UserInputService = game:GetService("UserInputService")
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        MainFrame.Visible = not MainFrame.Visible
+    end
+end)
+
+print("ESP Script carregado com sucesso!")
+print("Pressione RightShift para mostrar/esconder a interface")
+print("Clique no título para arrastar a janela")
